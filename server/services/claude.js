@@ -13,9 +13,9 @@ function getApiKey() {
 
 function getModel(isVision = false) {
   if (isVision) {
-    return process.env.GROQ_VISION_MODEL || 'llama-3.2-90b-vision-preview';
+    return process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
   }
-  return process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  return process.env.GROQ_MODEL || 'llama-3.1-8b-instant';
 }
 
 const RESEARCH_SYSTEM_PROMPT = `You are a Medical Research Assistant for healthcare professionals, students, and researchers.
