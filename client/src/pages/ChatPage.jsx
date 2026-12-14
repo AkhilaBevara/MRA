@@ -1,10 +1,53 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import toast from 'react-hot-toast';
-import { Plus, Send, Trash2 } from 'lucide-react';
+import { Bot, Plus, Send, Trash2, User as UserIcon } from 'lucide-react';
 import api from '../api/client';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
+
+const markdownComponents = {
+  h1: ({ children }) => <h1 className="text-lg font-bold mt-4 mb-2 first:mt-0">{children}</h1>,
+  h2: ({ children }) => <h2 className="text-base font-bold mt-4 mb-2 first:mt-0">{children}</h2>,
+  h3: ({ children }) => (
+    <h3 className="text-sm font-bold text-teal-700 dark:text-teal-300 mt-4 mb-1.5 first:mt-0">
+      {children}
+    </h3>
+  ),
+  p: ({ children }) => <p className="mb-3 last:mb-0 leading-relaxed">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc pl-5 mb-3 space-y-1.5">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5 mb-3 space-y-1.5">{children}</ol>,
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  strong: ({ children }) => <strong className="font-semibold text-slate-900 dark:text-white">{children}</strong>,
+  blockquote: ({ children }) => (
+    <blockquote className="border-l-4 border-teal-500 pl-3 italic text-slate-600 dark:text-slate-300 my-3">
+      {children}
+    </blockquote>
+  ),
+  table: ({ children }) => (
+    <div className="my-3 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+      <table className="w-full text-left text-xs sm:text-sm border-collapse">{children}</table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-slate-100 dark:bg-slate-800/80">{children}</thead>,
+  th: ({ children }) => (
+    <th className="border-b border-slate-200 dark:border-slate-700 px-3 py-2 font-semibold">{children}</th>
+  ),
+  td: ({ children }) => (
+    <td className="border-b border-slate-100 dark:border-slate-800 px-3 py-2 align-top">{children}</td>
+  ),
+  code: ({ inline, children }) =>
+    inline ? (
+      <code className="rounded bg-slate-200/70 dark:bg-slate-700 px-1.5 py-0.5 text-xs font-mono">
+        {children}
+      </code>
+    ) : (
+      <pre className="my-3 overflow-x-auto rounded-lg bg-slate-900 p-3 text-xs text-slate-100">
+        <code>{children}</code>
+      </pre>
+    ),
+};
 
 export default function ChatPage() {
   const location = useLocation();
@@ -178,25 +221,46 @@ export default function ChatPage() {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
           {messages.length === 0 && (
-            <div className="text-center text-sm text-slate-400 mt-12">
-              Ask a pharmacology, clinical research, or literature question.
+            <div className="text-center text-sm text-slate-400 mt-16 space-y-1">
+              <Bot className="h-8 w-8 mx-auto text-teal-600/70 mb-2" />
+              <p className="font-medium text-slate-600 dark:text-slate-300">
+                MedResearch AI Assistant
+              </p>
+              <p>Ask any pharmacology, drug mechanism, or medical research question.</p>
             </div>
           )}
-          {messages.map((m, i) => (
-            <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div
-                className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm ${
-                  m.role === 'user'
-                    ? 'bg-teal-600 text-white'
-                    : 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-100 prose prose-sm dark:prose-invert'
-                }`}
-              >
-                {m.role === 'user' ? m.content : <ReactMarkdown>{m.content || '...'}</ReactMarkdown>}
+
+          {messages.map((m, i) =>
+            m.role === 'user' ? (
+              <div key={i} className="flex justify-end items-start gap-2.5 max-w-4xl mx-auto">
+                <div className="max-w-[78%] rounded-2xl rounded-tr-sm bg-teal-600 px-4 py-2.5 text-sm text-white shadow-sm">
+                  {m.content}
+                </div>
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-700 dark:bg-teal-900 dark:text-teal-300">
+                  <UserIcon className="h-4 w-4" />
+                </div>
               </div>
-            </div>
-          ))}
+            ) : (
+              <div key={i} className="flex justify-start items-start gap-3 max-w-4xl mx-auto">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-teal-600 dark:bg-slate-800 dark:text-teal-400 mt-0.5">
+                  <Bot className="h-4 w-4" />
+                </div>
+                <div className="flex-1 min-w-0 rounded-2xl rounded-tl-sm bg-slate-50 border border-slate-100 px-5 py-4 text-sm text-slate-800 dark:bg-slate-800/60 dark:border-slate-800 dark:text-slate-100">
+                  {m.content ? (
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+                      {m.content}
+                    </ReactMarkdown>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-slate-400 animate-pulse">
+                      Thinking...
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+          )}
           <div ref={bottomRef} />
         </div>
 
@@ -206,12 +270,12 @@ export default function ChatPage() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask AI Research Assistant..."
-            className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800"
           />
           <button
             type="submit"
             disabled={streaming}
-            className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-700 disabled:opacity-50"
           >
             <Send className="h-4 w-4" />
           </button>
