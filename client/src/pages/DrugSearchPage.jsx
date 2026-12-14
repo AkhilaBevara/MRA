@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Bot, Search } from 'lucide-react';
+import { Bot, Search, Sparkles } from 'lucide-react';
 import api from '../api/client';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -11,6 +11,7 @@ const TABS = [
   { id: 'warnings', label: 'Warnings' },
   { id: 'contraindications', label: 'Contraindications' },
   { id: 'adverseReactions', label: 'Side Effects' },
+  { id: 'drugInteractions', label: 'Interactions' },
   { id: 'pregnancyAndLactation', label: 'Pregnancy & Lactation' },
   { id: 'storageAndHandling', label: 'Storage' },
 ];
@@ -142,12 +143,19 @@ export default function DrugSearchPage() {
           <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
               <div>
-                <h2 className="text-xl font-bold">
-                  {selected.brandNames?.[0] || selected.genericNames?.[0]}
-                </h2>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl font-bold">
+                    {selected.brandNames?.[0] || selected.genericNames?.[0]}
+                  </h2>
+                  {selected.aiGenerated && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-300">
+                      <Sparkles className="h-3 w-3" /> Groq AI Summary
+                    </span>
+                  )}
+                </div>
                 <p className="text-sm text-slate-500">
-                  Generic: {selected.genericNames?.join(', ') || 'N/A'} &bull; Manufacturer:{' '}
-                  {selected.manufacturer}
+                  Generic: {selected.genericNames?.join(', ') || 'N/A'} &bull;{' '}
+                  {selected.aiGenerated ? 'Source: Groq AI (Educational)' : `Manufacturer: ${selected.manufacturer}`}
                 </p>
               </div>
               <button
@@ -194,8 +202,13 @@ export default function DrugSearchPage() {
                           : 'hover:bg-slate-100 dark:hover:bg-slate-800'
                       }`}
                     >
-                      <div className="font-medium">{r.brandNames?.[0] || r.genericNames?.[0]}</div>
-                      <div className="text-slate-500 truncate">{r.manufacturer}</div>
+                      <div className="font-medium flex items-center gap-1.5">
+                        {r.aiGenerated && <Sparkles className="h-3 w-3 text-teal-600 shrink-0" />}
+                        <span>{r.brandNames?.[0] || r.genericNames?.[0]}</span>
+                      </div>
+                      <div className="text-slate-500 truncate">
+                        {r.aiGenerated ? 'Groq AI Educational Summary' : r.manufacturer}
+                      </div>
                     </button>
                   ))}
                 </div>

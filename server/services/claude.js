@@ -1,5 +1,6 @@
 const axios = require('axios');
 const UsageLog = require('../models/UsageLog');
+const { getCachedOrFetch } = require('./httpClient');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
@@ -355,9 +356,81 @@ Return ONLY valid JSON:
   return JSON.parse(jsonMatch ? jsonMatch[0] : text);
 }
 
+async function researchDrugWithGroq({ drugName, userId }) {
+  const clean = drugName.trim();
+  const key = `groq:drug:${clean.toLowerCase()}`;
+
+  const { data } = await getCachedOrFetch({
+    key,
+    source: 'groq',
+    ttlHours: 48,
+    userId,
+    action: 'drug_ai_research',
+    fetcher: async () => {
+      const prompt = `Provide an evidence-based, educational pharmacology overview for the medication "${clean}".
+If it is a brand name, regional name, or combination product, identify its generic active ingredient(s) and drug class.
+If the name is not a recognized medication, state clearly that it could not be verified as a known drug.
+
+Return ONLY valid JSON with these exact keys:
+{
+  "brandNames": ["Brand Name(s)"],
+  "genericNames": ["Generic Name(s)"],
+  "manufacturer": "Common manufacturer(s) or 'Various'",
+  "pharmClass": ["Pharmacological class"],
+  "indicationsAndUsage": "Clear summary of approved uses / indications",
+  "dosageAndAdministration": "Typical adult educational dosage ranges and administration notes (remind user to follow prescriber)",
+  "contraindications": "Key contraindications",
+  "warnings": "Important warnings, black-box warnings if any, and precautions",
+  "adverseReactions": "Common and serious side effects",
+  "drugInteractions": "Notable drug and food/alcohol interactions",
+  "pregnancyAndLactation": "Pregnancy and breastfeeding considerations",
+  "storageAndHandling": "Standard storage guidance"
+}`;
+
+      const { text, tokensUsed } = await callGroq({
+        isVision: false,
+        messages: [{ role: 'user', content: prompt }],
+        maxTokens: 2048,
+      });
+
+      await UsageLog.create({
+        user: userId,
+        action: 'drug_ai_research',
+        service: 'groq',
+        status: 'success',
+        tokensUsed,
+      }).catch(() => {});
+
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : text);
+
+      return {
+        id: `groq-${clean.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        brandNames: Array.isArray(parsed.brandNames) && parsed.brandNames.length ? parsed.brandNames : [clean],
+        genericNames: Array.isArray(parsed.genericNames) ? parsed.genericNames : [],
+        manufacturer: parsed.manufacturer || 'AI Educational Summary (Groq)',
+        pharmClass: Array.isArray(parsed.pharmClass) ? parsed.pharmClass : [],
+        indicationsAndUsage: parsed.indicationsAndUsage || 'Not specified.',
+        dosageAndAdministration: parsed.dosageAndAdministration || 'Not specified.',
+        contraindications: parsed.contraindications || 'Not specified.',
+        warnings: parsed.warnings || 'Not specified.',
+        adverseReactions: parsed.adverseReactions || 'Not specified.',
+        drugInteractions: parsed.drugInteractions || 'Not specified.',
+        pregnancyAndLactation: parsed.pregnancyAndLactation || 'Not specified.',
+        storageAndHandling: parsed.storageAndHandling || 'Store at room temperature away from moisture and heat.',
+        aiGenerated: true,
+        source: 'Groq AI Educational Summary',
+      };
+    },
+  });
+
+  return data;
+}
+
 module.exports = {
   streamChat,
   analyzeInteractionsWithClaude,
   extractPrescription,
   explainPrescription,
+  researchDrugWithGroq,
 };

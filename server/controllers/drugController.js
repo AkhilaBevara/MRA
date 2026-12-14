@@ -1,5 +1,6 @@
 const { autocompleteDrugs } = require('../services/rxnorm');
 const { searchDrugLabels, getDrugByNameOrId } = require('../services/openfda');
+const { researchDrugWithGroq } = require('../services/claude');
 const SearchHistory = require('../models/SearchHistory');
 
 exports.autocomplete = async (req, res, next) => {
@@ -18,7 +19,19 @@ exports.searchDrugs = async (req, res, next) => {
     const q = req.query.q || '';
     if (!q.trim()) return res.status(400).json({ success: false, message: 'Query is required' });
 
-    const drugs = await searchDrugLabels(q, 10, req.user._id);
+    const [fdaSettled, aiSettled] = await Promise.allSettled([
+      searchDrugLabels(q, 10, req.user._id),
+      researchDrugWithGroq({ drugName: q, userId: req.user._id }),
+    ]);
+
+    const fdaDrugs = fdaSettled.status === 'fulfilled' ? fdaSettled.value : [];
+    const aiSummary = aiSettled.status === 'fulfilled' ? aiSettled.value : null;
+
+    const drugs = aiSummary ? [aiSummary, ...fdaDrugs] : fdaDrugs;
+
+    if (drugs.length === 0 && aiSettled.status === 'rejected') {
+      throw aiSettled.reason;
+    }
 
     await SearchHistory.create({
       user: req.user._id,
@@ -27,7 +40,7 @@ exports.searchDrugs = async (req, res, next) => {
       resultCount: drugs.length,
     });
 
-    res.json({ success: true, drugs });
+    res.json({ success: true, drugs, aiSummary });
   } catch (err) {
     next(err);
   }
