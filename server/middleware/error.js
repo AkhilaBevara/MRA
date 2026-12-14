@@ -13,9 +13,7 @@ const errorHandler = (err, req, res, next) => {
   const statusCode = err.statusCode || (err.name === 'ValidationError' ? 400 : 500);
   const message = err.message || 'Internal server error';
 
-  if (process.env.NODE_ENV !== 'production') {
-    console.error(`[Error ${statusCode}] ${message}`);
-  }
+  console.error(`[Error ${statusCode}] ${message}`);
 
   res.status(statusCode).json({
     success: false,

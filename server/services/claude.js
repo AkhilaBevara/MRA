@@ -2,20 +2,71 @@ const axios = require('axios');
 const UsageLog = require('../models/UsageLog');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+
+const PREFERRED_TEXT_MODELS = [
+  'llama-3.1-8b-instant',
+  'llama-3.3-70b-versatile',
+  'openai/gpt-oss-20b',
+  'qwen/qwen3-32b',
+  'gemma2-9b-it',
+  'mixtral-8x7b-32768',
+];
+
+const PREFERRED_VISION_MODELS = [
+  'meta-llama/llama-4-scout-17b-16e-instruct',
+  'meta-llama/llama-4-maverick-17b-128e-instruct',
+];
+
+let cachedTextModel = null;
+let cachedVisionModel = null;
 
 function getApiKey() {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey || apiKey === 'your_groq_api_key_here') {
     throw new Error('GROQ_API_KEY is not configured on the server.');
   }
-  return apiKey;
+  return apiKey.trim();
 }
 
 function getModel(isVision = false) {
   if (isVision) {
-    return process.env.GROQ_VISION_MODEL || 'meta-llama/llama-4-scout-17b-16e-instruct';
+    return cachedVisionModel || process.env.GROQ_VISION_MODEL || PREFERRED_VISION_MODELS[0];
   }
-  return process.env.GROQ_MODEL || 'llama-3.1-8b-instant';
+  return cachedTextModel || process.env.GROQ_MODEL || PREFERRED_TEXT_MODELS[0];
+}
+
+async function discoverGroqModel(apiKey, isVision = false) {
+  const res = await axios.get(GROQ_MODELS_URL, {
+    headers: { Authorization: `Bearer ${apiKey}` },
+    timeout: 15000,
+  });
+  const ids = (res.data?.data || [])
+    .map((m) => m.id)
+    .filter(
+      (id) =>
+        id &&
+        !id.includes('whisper') &&
+        !id.includes('guard') &&
+        !id.includes('tts') &&
+        !id.includes('orpheus')
+    );
+
+  const preferred = isVision ? PREFERRED_VISION_MODELS : PREFERRED_TEXT_MODELS;
+  const match = preferred.find((p) => ids.includes(p)) || ids[0];
+  if (!match) {
+    throw new Error('No active Groq chat models found for this API key.');
+  }
+  if (isVision) cachedVisionModel = match;
+  else cachedTextModel = match;
+  return match;
+}
+
+function extractAxiosError(err) {
+  const data = err.response?.data;
+  if (data?.error?.message) return `Groq API (${err.response.status}): ${data.error.message}`;
+  if (typeof data === 'string' && data.trim()) return `Groq API (${err.response?.status}): ${data}`;
+  return err.message || 'Groq API request failed';
 }
 
 const RESEARCH_SYSTEM_PROMPT = `You are a Medical Research Assistant for healthcare professionals, students, and researchers.
@@ -26,33 +77,50 @@ Your role is strictly educational and informational:
 - NEVER diagnose a patient, prescribe medication, or provide patient-specific medical advice.
 - Always recommend consulting a qualified healthcare professional for patient-specific clinical decisions.`;
 
-async function callGroq({ messages, model, maxTokens = 2048 }) {
+async function callGroq({ messages, isVision = false, maxTokens = 2048 }) {
   const apiKey = getApiKey();
-  const res = await axios.post(
-    GROQ_URL,
-    {
-      model,
-      messages,
-      max_tokens: maxTokens,
-      temperature: 0.3,
-    },
-    {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      timeout: 30000,
+  let model = getModel(isVision);
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await axios.post(
+        GROQ_URL,
+        {
+          model,
+          messages,
+          max_tokens: maxTokens,
+          temperature: 0.3,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            'Content-Type': 'application/json',
+          },
+          timeout: 30000,
+        }
+      );
+      const text = res.data?.choices?.[0]?.message?.content || '';
+      const tokensUsed = res.data?.usage?.total_tokens || 0;
+      return { text, tokensUsed };
+    } catch (err) {
+      const status = err.response?.status;
+      if (attempt === 0 && (status === 404 || status === 400)) {
+        try {
+          model = await discoverGroqModel(apiKey, isVision);
+          continue;
+        } catch (discErr) {
+          throw new Error(extractAxiosError(discErr));
+        }
+      }
+      throw new Error(extractAxiosError(err));
     }
-  );
-  const text = res.data?.choices?.[0]?.message?.content || '';
-  const tokensUsed = res.data?.usage?.total_tokens || 0;
-  return { text, tokensUsed };
+  }
 }
 
 async function streamChat({ messages, attachedContext, userId, onDelta, onDone, onError }) {
   try {
     const apiKey = getApiKey();
-    const model = getModel(false);
+    let model = getModel(false);
 
     let system = RESEARCH_SYSTEM_PROMPT;
     if (attachedContext?.type && attachedContext?.data) {
@@ -64,23 +132,36 @@ async function streamChat({ messages, attachedContext, userId, onDelta, onDone, 
       ...messages.map((m) => ({ role: m.role, content: m.content })),
     ];
 
-    const response = await axios.post(
-      GROQ_URL,
-      {
-        model,
-        messages: groqMessages,
-        max_tokens: 2048,
-        stream: true,
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        responseType: 'stream',
-        timeout: 60000,
+    let response;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        response = await axios.post(
+          GROQ_URL,
+          {
+            model,
+            messages: groqMessages,
+            max_tokens: 2048,
+            stream: true,
+          },
+          {
+            headers: {
+              Authorization: `Bearer ${apiKey}`,
+              'Content-Type': 'application/json',
+            },
+            responseType: 'stream',
+            timeout: 60000,
+          }
+        );
+        break;
+      } catch (err) {
+        const status = err.response?.status;
+        if (attempt === 0 && (status === 404 || status === 400)) {
+          model = await discoverGroqModel(apiKey, false);
+          continue;
+        }
+        throw new Error(extractAxiosError(err));
       }
-    );
+    }
 
     let fullText = '';
     let buffer = '';
@@ -157,7 +238,7 @@ Return ONLY valid JSON with this exact structure:
 Include every unique pair among the input drugs.`;
 
   const { text, tokensUsed } = await callGroq({
-    model: getModel(false),
+    isVision: false,
     messages: [{ role: 'user', content: prompt }],
   });
 
@@ -214,7 +295,7 @@ Return ONLY valid JSON:
   }
 
   const { text, tokensUsed } = await callGroq({
-    model: getModel(isVision),
+    isVision,
     messages,
   });
 
@@ -257,7 +338,7 @@ Return ONLY valid JSON:
 }`;
 
   const { text, tokensUsed } = await callGroq({
-    model: getModel(false),
+    isVision: false,
     messages: [{ role: 'user', content: prompt }],
     maxTokens: 3000,
   });

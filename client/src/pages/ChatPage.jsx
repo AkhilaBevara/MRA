@@ -93,6 +93,11 @@ export default function ChatPage() {
         body: JSON.stringify({ content: userText }),
       });
 
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.message || `HTTP ${response.status}`);
+      }
+
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
 
@@ -119,7 +124,8 @@ export default function ChatPage() {
         }
       }
     } catch (err) {
-      toast.error('Failed to stream AI response');
+      toast.error(err.message || 'Failed to stream AI response');
+      setMessages((prev) => prev.slice(0, -1));
     } finally {
       setStreaming(false);
     }
