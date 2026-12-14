@@ -94,7 +94,13 @@ exports.analyze = async (req, res, next) => {
       }).catch(() => ({ interactions: [] }));
       interactions = (interRes.interactions || []).map((i) => ({
         ...i,
-        source: 'openFDA + Claude AI',
+        verdict:
+          i.verdict === 'Safe' || i.verdict === 'Risky'
+            ? i.verdict
+            : ['None', 'Minor'].includes(i.severity)
+              ? 'Safe'
+              : 'Risky',
+        source: 'Groq AI + openFDA',
         aiDerived: true,
       }));
     }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Download, FileUp, Sparkles } from 'lucide-react';
+import { Download, FileUp, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import api from '../api/client';
 import MedicalDisclaimer from '../components/MedicalDisclaimer';
 import LoadingSkeleton from '../components/LoadingSkeleton';
@@ -185,11 +185,56 @@ export default function PrescriptionsPage() {
                 <p><strong>Why prescribed:</strong> {exp.whyPrescribed}</p>
                 <p><strong>When to take:</strong> {exp.whenToTake}</p>
                 <p><strong>How to take:</strong> {exp.howToTake}</p>
+                {exp.commonSideEffects?.length > 0 && (
+                  <p><strong>Common side effects:</strong> {exp.commonSideEffects.join(', ')}</p>
+                )}
+                {exp.seriousWarnings?.length > 0 && (
+                  <p className="text-rose-700 dark:text-rose-300">
+                    <strong>Warning signs:</strong> {exp.seriousWarnings.join(', ')}
+                  </p>
+                )}
                 {exp.foodAlcoholCautions && <p><strong>Food/Alcohol:</strong> {exp.foodAlcoholCautions}</p>}
                 {exp.missedDoseGuidance && <p><strong>Missed dose:</strong> {exp.missedDoseGuidance}</p>}
+                {exp.storage && <p><strong>Storage:</strong> {exp.storage}</p>}
               </div>
             ))}
           </div>
+
+          {analysis.interactions?.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 space-y-3">
+              <h3 className="font-bold">Medication Interaction Check (Groq AI)</h3>
+              <div className="grid gap-3 md:grid-cols-2">
+                {analysis.interactions.map((item, idx) => {
+                  const isSafe = item.verdict === 'Safe' || ['None', 'Minor'].includes(item.severity);
+                  return (
+                    <div
+                      key={idx}
+                      className={`rounded-lg border p-3.5 text-sm space-y-1.5 ${
+                        isSafe
+                          ? 'border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20'
+                          : 'border-rose-200 bg-rose-50/50 dark:border-rose-900 dark:bg-rose-950/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold">
+                          {item.drugA} + {item.drugB}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase text-white ${
+                            isSafe ? 'bg-emerald-600' : 'bg-rose-600'
+                          }`}
+                        >
+                          {isSafe ? <ShieldCheck className="h-3 w-3" /> : <ShieldAlert className="h-3 w-3" />}
+                          {isSafe ? 'Safe' : 'Risky'}
+                        </span>
+                      </div>
+                      <p className="text-xs leading-relaxed">{item.explanation}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {analysis.dailySchedule?.length > 0 && (
             <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">

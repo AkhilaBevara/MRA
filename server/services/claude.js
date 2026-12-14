@@ -1,4 +1,5 @@
 const axios = require('axios');
+const pdfParse = require('pdf-parse');
 const UsageLog = require('../models/UsageLog');
 const { getCachedOrFetch } = require('./httpClient');
 
@@ -298,7 +299,14 @@ Return ONLY valid JSON:
       },
     ];
   } else {
-    const textInput = rawText || 'No text provided (PDF upload requires text paste or image upload on Groq).';
+    let textInput = rawText || '';
+    if (!textInput && fileBuffer && mimeType === 'application/pdf') {
+      const pdfData = await pdfParse(fileBuffer);
+      textInput = pdfData.text?.trim() || '';
+    }
+    if (!textInput) {
+      throw new Error('Could not read text from the uploaded PDF. Please paste the prescription text or upload a clear image.');
+    }
     messages = [{ role: 'user', content: `${instruction}\n\nPrescription text:\n${textInput}` }];
   }
 
@@ -374,8 +382,9 @@ async function researchDrugWithGroq({ drugName, userId }) {
     userId,
     action: 'drug_ai_research',
     fetcher: async () => {
-      const prompt = `Provide an evidence-based, educational pharmacology overview for the medication "${clean}".
+      const prompt = `Provide a clear, easy-to-understand, ChatGPT-style educational pharmacology overview for the medication "${clean}".
 If it is a brand name, regional name, or combination product, identify its generic active ingredient(s) and drug class.
+Write every section in simple, well-structured plain English (use short paragraphs or bullet points with "- ").
 If the name is not a recognized medication, state clearly that it could not be verified as a known drug.
 
 Return ONLY valid JSON with these exact keys:
@@ -384,12 +393,13 @@ Return ONLY valid JSON with these exact keys:
   "genericNames": ["Generic Name(s)"],
   "manufacturer": "Common manufacturer(s) or 'Various'",
   "pharmClass": ["Pharmacological class"],
-  "indicationsAndUsage": "Clear summary of approved uses / indications",
-  "dosageAndAdministration": "Typical adult educational dosage ranges and administration notes (remind user to follow prescriber)",
-  "contraindications": "Key contraindications",
-  "warnings": "Important warnings, black-box warnings if any, and precautions",
-  "adverseReactions": "Common and serious side effects",
-  "drugInteractions": "Notable drug and food/alcohol interactions",
+  "relatedDrugs": ["4 to 5 related or alternative drug names"],
+  "indicationsAndUsage": "Clear, plain-English summary of what this medicine is used for",
+  "dosageAndAdministration": "Typical adult educational dosage ranges and how it is taken (remind user to follow their prescriber)",
+  "contraindications": "Who should not take this medicine",
+  "warnings": "Important warnings and precautions in plain language",
+  "adverseReactions": "Common side effects vs. serious side effects to watch for",
+  "drugInteractions": "Notable drug, food, and alcohol interactions",
   "pregnancyAndLactation": "Pregnancy and breastfeeding considerations",
   "storageAndHandling": "Standard storage guidance"
 }`;
@@ -415,8 +425,9 @@ Return ONLY valid JSON with these exact keys:
         id: `groq-${clean.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
         brandNames: Array.isArray(parsed.brandNames) && parsed.brandNames.length ? parsed.brandNames : [clean],
         genericNames: Array.isArray(parsed.genericNames) ? parsed.genericNames : [],
-        manufacturer: parsed.manufacturer || 'AI Educational Summary (Groq)',
+        manufacturer: parsed.manufacturer || 'Groq AI Educational Summary',
         pharmClass: Array.isArray(parsed.pharmClass) ? parsed.pharmClass : [],
+        relatedDrugs: Array.isArray(parsed.relatedDrugs) ? parsed.relatedDrugs : [],
         indicationsAndUsage: parsed.indicationsAndUsage || 'Not specified.',
         dosageAndAdministration: parsed.dosageAndAdministration || 'Not specified.',
         contraindications: parsed.contraindications || 'Not specified.',
@@ -424,10 +435,41 @@ Return ONLY valid JSON with these exact keys:
         adverseReactions: parsed.adverseReactions || 'Not specified.',
         drugInteractions: parsed.drugInteractions || 'Not specified.',
         pregnancyAndLactation: parsed.pregnancyAndLactation || 'Not specified.',
-        storageAndHandling: parsed.storageAndHandling || 'Store at room temperature away from moisture and heat.',
+        storageAndHandling: parsed.storageAndHandling || 'Store as directed on packaging.',
         aiGenerated: true,
         source: 'Groq AI Educational Summary',
       };
+    },
+  });
+
+  return data;
+}
+
+async function autocompleteDrugsWithGroq(query, userId) {
+  const clean = query.trim();
+  if (!clean) return [];
+  const key = `groq:autocomplete:${clean.toLowerCase()}`;
+
+  const { data } = await getCachedOrFetch({
+    key,
+    source: 'groq',
+    ttlHours: 72,
+    userId,
+    action: 'drug_autocomplete_ai',
+    fetcher: async () => {
+      const prompt = `List up to 8 real medication names (brand or generic) that start with or closely match "${clean}".
+Return ONLY valid JSON: {"suggestions": ["Name 1", "Name 2"]}`;
+      const { text } = await callGroq({
+        isVision: false,
+        messages: [{ role: 'user', content: prompt }],
+        maxTokens: 256,
+      });
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      const parsed = JSON.parse(jsonMatch ? jsonMatch[0] : '{"suggestions":[]}');
+      return (parsed.suggestions || []).slice(0, 8).map((name, idx) => ({
+        rxcui: `groq-${idx}-${name}`,
+        name,
+      }));
     },
   });
 
@@ -440,4 +482,5 @@ module.exports = {
   extractPrescription,
   explainPrescription,
   researchDrugWithGroq,
+  autocompleteDrugsWithGroq,
 };

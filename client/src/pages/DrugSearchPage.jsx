@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import toast from 'react-hot-toast';
 import { Bot, Search, Sparkles } from 'lucide-react';
 import api from '../api/client';
@@ -15,6 +17,14 @@ const TABS = [
   { id: 'pregnancyAndLactation', label: 'Pregnancy & Lactation' },
   { id: 'storageAndHandling', label: 'Storage' },
 ];
+
+const mdComponents = {
+  p: ({ children }) => <p className="mb-2.5 last:mb-0 leading-relaxed">{children}</p>,
+  ul: ({ children }) => <ul className="list-disc pl-5 mb-2.5 space-y-1">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5 mb-2.5 space-y-1">{children}</ol>,
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  strong: ({ children }) => <strong className="font-semibold text-slate-900 dark:text-white">{children}</strong>,
+};
 
 export default function DrugSearchPage() {
   const [searchParams] = useSearchParams();
@@ -61,6 +71,10 @@ export default function DrugSearchPage() {
 
   const selectDrug = async (drug) => {
     setSelected(drug);
+    if (drug.relatedDrugs?.length) {
+      setRelated(drug.relatedDrugs.map((name, i) => ({ rxcui: `ai-${i}`, name })));
+      return;
+    }
     try {
       const name = drug.genericNames?.[0] || drug.brandNames?.[0];
       if (name) {
@@ -96,7 +110,7 @@ export default function DrugSearchPage() {
       <div>
         <h1 className="text-2xl font-bold">Drug Database Search</h1>
         <p className="text-sm text-slate-500">
-          Normalized via RxNorm &bull; Official FDA label data via openFDA
+          Powered by Groq AI Educational Overview &bull; Cross-checked with openFDA labels
         </p>
       </div>
 
@@ -107,7 +121,7 @@ export default function DrugSearchPage() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
-            placeholder="Search brand or generic name (e.g. Metformin, Lipitor)..."
+            placeholder="Search brand or generic name (e.g. Metformin, Lipitor, Paracetamol)..."
             className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-900"
           />
           <button
@@ -155,7 +169,9 @@ export default function DrugSearchPage() {
                 </div>
                 <p className="text-sm text-slate-500">
                   Generic: {selected.genericNames?.join(', ') || 'N/A'} &bull;{' '}
-                  {selected.aiGenerated ? 'Source: Groq AI (Educational)' : `Manufacturer: ${selected.manufacturer}`}
+                  {selected.aiGenerated
+                    ? 'Source: Groq AI (Educational)'
+                    : `Manufacturer: ${selected.manufacturer}`}
                 </p>
               </div>
               <button
@@ -182,15 +198,17 @@ export default function DrugSearchPage() {
               ))}
             </div>
 
-            <div className="mt-4 max-h-[420px] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-              {selected[activeTab]}
+            <div className="mt-4 max-h-[420px] overflow-y-auto text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+              <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+                {selected[activeTab] || 'No information available.'}
+              </ReactMarkdown>
             </div>
           </div>
 
           <div className="space-y-4">
             {results.length > 1 && (
               <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <h3 className="font-semibold text-sm mb-2">Matching Labels ({results.length})</h3>
+                <h3 className="font-semibold text-sm mb-2">Sources &amp; Labels ({results.length})</h3>
                 <div className="space-y-1.5 max-h-60 overflow-y-auto">
                   {results.map((r, i) => (
                     <button
@@ -217,7 +235,7 @@ export default function DrugSearchPage() {
 
             {related.length > 0 && (
               <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-                <h3 className="font-semibold text-sm mb-2">Related Drugs (RxNorm)</h3>
+                <h3 className="font-semibold text-sm mb-2">Related Drugs</h3>
                 <div className="flex flex-wrap gap-2">
                   {related.map((rel) => (
                     <button

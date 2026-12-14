@@ -1,13 +1,16 @@
 const { autocompleteDrugs } = require('../services/rxnorm');
 const { searchDrugLabels, getDrugByNameOrId } = require('../services/openfda');
-const { researchDrugWithGroq } = require('../services/claude');
+const { researchDrugWithGroq, autocompleteDrugsWithGroq } = require('../services/claude');
 const SearchHistory = require('../models/SearchHistory');
 
 exports.autocomplete = async (req, res, next) => {
   try {
     const q = req.query.q || '';
     if (q.trim().length < 2) return res.json({ success: true, suggestions: [] });
-    const suggestions = await autocompleteDrugs(q, req.user._id);
+    let suggestions = await autocompleteDrugsWithGroq(q, req.user._id).catch(() => []);
+    if (!suggestions.length) {
+      suggestions = await autocompleteDrugs(q, req.user._id).catch(() => []);
+    }
     res.json({ success: true, suggestions });
   } catch (err) {
     next(err);
@@ -19,13 +22,13 @@ exports.searchDrugs = async (req, res, next) => {
     const q = req.query.q || '';
     if (!q.trim()) return res.status(400).json({ success: false, message: 'Query is required' });
 
-    const [fdaSettled, aiSettled] = await Promise.allSettled([
-      searchDrugLabels(q, 10, req.user._id),
+    const [aiSettled, fdaSettled] = await Promise.allSettled([
       researchDrugWithGroq({ drugName: q, userId: req.user._id }),
+      searchDrugLabels(q, 10, req.user._id),
     ]);
 
-    const fdaDrugs = fdaSettled.status === 'fulfilled' ? fdaSettled.value : [];
     const aiSummary = aiSettled.status === 'fulfilled' ? aiSettled.value : null;
+    const fdaDrugs = fdaSettled.status === 'fulfilled' ? fdaSettled.value : [];
 
     const drugs = aiSummary ? [aiSummary, ...fdaDrugs] : fdaDrugs;
 
@@ -48,11 +51,16 @@ exports.searchDrugs = async (req, res, next) => {
 
 exports.getDrugDetail = async (req, res, next) => {
   try {
-    const drug = await getDrugByNameOrId(req.params.name, req.user._id);
+    let drug = await getDrugByNameOrId(req.params.name, req.user._id).catch(() => null);
     if (!drug) {
-      return res.status(404).json({ success: false, message: 'Drug label not found in openFDA' });
+      drug = await researchDrugWithGroq({ drugName: req.params.name, userId: req.user._id });
     }
-    const related = await autocompleteDrugs(drug.genericNames?.[0] || req.params.name, req.user._id).catch(() => []);
+    if (!drug) {
+      return res.status(404).json({ success: false, message: 'Drug information not found' });
+    }
+    const related = drug.relatedDrugs?.length
+      ? drug.relatedDrugs.map((name, i) => ({ rxcui: `ai-${i}`, name }))
+      : await autocompleteDrugs(drug.genericNames?.[0] || req.params.name, req.user._id).catch(() => []);
     res.json({ success: true, drug, related: related.slice(0, 5) });
   } catch (err) {
     next(err);
