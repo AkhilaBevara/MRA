@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, Sparkles } from 'lucide-react';
+import { Plus, ShieldAlert, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
 import api from '../api/client';
 import LoadingSkeleton from '../components/LoadingSkeleton';
 
@@ -8,8 +8,33 @@ const SEVERITY_COLORS = {
   Major: 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300',
   Moderate: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
   Minor: 'bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300',
+  None: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300',
   Unknown: 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-300',
 };
+
+function getPairVerdict(item) {
+  if (item.verdict === 'Safe' || item.verdict === 'Risky') return item.verdict;
+  if (item.severity === 'None' || item.severity === 'Minor') return 'Safe';
+  return 'Risky';
+}
+
+function VerdictBadge({ verdict, large = false }) {
+  const isSafe = verdict === 'Safe';
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full font-bold uppercase tracking-wide ${
+        large ? 'px-3.5 py-1 text-xs' : 'px-2.5 py-0.5 text-[11px]'
+      } ${
+        isSafe
+          ? 'bg-emerald-600 text-white dark:bg-emerald-500'
+          : 'bg-rose-600 text-white dark:bg-rose-500'
+      }`}
+    >
+      {isSafe ? <ShieldCheck className="h-3.5 w-3.5" /> : <ShieldAlert className="h-3.5 w-3.5" />}
+      {isSafe ? 'Safe' : 'Risky'}
+    </span>
+  );
+}
 
 export default function InteractionsPage() {
   const [drugs, setDrugs] = useState(['', '']);
@@ -53,12 +78,16 @@ export default function InteractionsPage() {
     }
   };
 
+  const overallVerdict =
+    result?.overallVerdict ||
+    (result?.interactions?.some((i) => getPairVerdict(i) === 'Risky') ? 'Risky' : 'Safe');
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Drug Interaction Checker</h1>
         <p className="text-sm text-slate-500">
-          Add 2–10 medications. Cross-checks openFDA labels with Claude AI.
+          Add 2–10 medications to predict if the combination is Safe or Risky in plain language.
         </p>
       </div>
 
@@ -113,43 +142,83 @@ export default function InteractionsPage() {
 
       {!loading && result && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-4 text-sm dark:border-teal-900 dark:bg-teal-950/30">
-            <strong>Summary:</strong> {result.summary}
-          </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            {result.interactions?.map((item, i) => (
-              <div
-                key={i}
-                className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 space-y-2"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-bold">
-                    {item.drugA} + {item.drugB}
-                  </h3>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      SEVERITY_COLORS[item.severity] || SEVERITY_COLORS.Unknown
-                    }`}
-                  >
-                    {item.severity}
-                  </span>
-                </div>
-                <p className="text-sm text-slate-700 dark:text-slate-300">{item.explanation}</p>
-                {item.mechanism && (
-                  <p className="text-xs text-slate-500">
-                    <strong>Mechanism:</strong> {item.mechanism}
-                  </p>
-                )}
-                {item.management && (
-                  <p className="text-xs text-slate-500">
-                    <strong>Monitoring:</strong> {item.management}
-                  </p>
-                )}
-                <div className="pt-1 text-[11px] text-slate-400">
-                  Source: {item.source} {item.aiDerived && '• AI-derived educational summary'}
-                </div>
+          <div
+            className={`rounded-xl border p-5 space-y-2 ${
+              overallVerdict === 'Safe'
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-100'
+                : 'border-rose-300 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/30 dark:text-rose-100'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <VerdictBadge verdict={overallVerdict} large />
+                <h2 className="text-base font-bold">
+                  {overallVerdict === 'Safe'
+                    ? 'Generally Safe Combination'
+                    : 'Potential Risk Detected — Use Caution'}
+                </h2>
               </div>
-            ))}
+              <span className="text-xs opacity-75">
+                {result.drugs?.join(' + ')}
+              </span>
+            </div>
+            <p className="text-sm leading-relaxed">{result.summary}</p>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            {result.interactions?.map((item, i) => {
+              const pairVerdict = getPairVerdict(item);
+              const isSafe = pairVerdict === 'Safe';
+              return (
+                <div
+                  key={i}
+                  className={`rounded-xl border bg-white p-5 dark:bg-slate-900 space-y-3 ${
+                    isSafe
+                      ? 'border-emerald-200 dark:border-emerald-900/60'
+                      : 'border-rose-200 dark:border-rose-900/60'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-slate-800">
+                    <h3 className="font-bold text-base">
+                      {item.drugA} + {item.drugB}
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <VerdictBadge verdict={pairVerdict} />
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          SEVERITY_COLORS[item.severity] || SEVERITY_COLORS.Unknown
+                        }`}
+                      >
+                        {item.severity}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 text-sm">
+                    <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                      <strong className="text-slate-900 dark:text-white">What happens: </strong>
+                      {item.explanation}
+                    </p>
+                    {item.mechanism && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        <strong>Why it happens: </strong>
+                        {item.mechanism}
+                      </p>
+                    )}
+                    {item.management && (
+                      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                        <strong>What to do: </strong>
+                        {item.management}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="pt-1 text-[11px] text-slate-400">
+                    Source: {item.source} {item.aiDerived && '• Educational AI prediction'}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -158,18 +227,26 @@ export default function InteractionsPage() {
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="font-semibold mb-3">Recent Interaction Checks</h2>
           <div className="space-y-2">
-            {history.map((h) => (
-              <button
-                key={h._id}
-                onClick={() => setResult(h)}
-                className="flex w-full items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-left text-sm hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"
-              >
-                <span className="font-medium">{h.drugs.join(' + ')}</span>
-                <span className="text-xs text-slate-400">
-                  {new Date(h.createdAt).toLocaleDateString()}
-                </span>
-              </button>
-            ))}
+            {history.map((h) => {
+              const histVerdict =
+                h.overallVerdict ||
+                (h.interactions?.some((i) => getPairVerdict(i) === 'Risky') ? 'Risky' : 'Safe');
+              return (
+                <button
+                  key={h._id}
+                  onClick={() => setResult(h)}
+                  className="flex w-full items-center justify-between rounded-lg border border-slate-100 px-3 py-2 text-left text-sm hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <VerdictBadge verdict={histVerdict} />
+                    <span className="font-medium">{h.drugs.join(' + ')}</span>
+                  </div>
+                  <span className="text-xs text-slate-400">
+                    {new Date(h.createdAt).toLocaleDateString()}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

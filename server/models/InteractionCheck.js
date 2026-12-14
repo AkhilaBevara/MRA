@@ -6,13 +6,18 @@ const interactionPairSchema = new mongoose.Schema(
     drugB: { type: String, required: true },
     severity: {
       type: String,
-      enum: ['Major', 'Moderate', 'Minor', 'Unknown'],
+      enum: ['Major', 'Moderate', 'Minor', 'None', 'Unknown'],
       default: 'Unknown',
+    },
+    verdict: {
+      type: String,
+      enum: ['Safe', 'Risky'],
+      default: 'Risky',
     },
     explanation: { type: String, required: true },
     mechanism: { type: String, default: '' },
     management: { type: String, default: '' },
-    source: { type: String, default: 'openFDA + Claude AI' },
+    source: { type: String, default: 'openFDA + Groq AI' },
     aiDerived: { type: Boolean, default: true },
   },
   { _id: false }
@@ -33,6 +38,11 @@ const interactionCheckSchema = new mongoose.Schema(
         validator: (arr) => arr.length >= 2 && arr.length <= 10,
         message: 'Between 2 and 10 drugs are required',
       },
+    },
+    overallVerdict: {
+      type: String,
+      enum: ['Safe', 'Risky'],
+      default: 'Risky',
     },
     interactions: [interactionPairSchema],
     summary: {

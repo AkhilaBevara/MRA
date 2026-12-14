@@ -3,6 +3,12 @@ const SearchHistory = require('../models/SearchHistory');
 const { getDrugByNameOrId } = require('../services/openfda');
 const { analyzeInteractionsWithClaude } = require('../services/claude');
 
+function normalizeVerdict(verdict, severity) {
+  if (verdict === 'Safe' || verdict === 'Risky') return verdict;
+  if (severity === 'None' || severity === 'Minor') return 'Safe';
+  return 'Risky';
+}
+
 exports.checkInteractions = async (req, res, next) => {
   try {
     const drugs = (req.body.drugs || []).map((d) => String(d).trim()).filter(Boolean);
@@ -28,15 +34,24 @@ exports.checkInteractions = async (req, res, next) => {
       userId: req.user._id,
     });
 
-    const interactions = (aiResult.interactions || []).map((item) => ({
-      ...item,
-      source: 'openFDA label + Claude AI',
-      aiDerived: true,
-    }));
+    const interactions = (aiResult.interactions || []).map((item) => {
+      const verdict = normalizeVerdict(item.verdict, item.severity);
+      return {
+        ...item,
+        verdict,
+        source: 'openFDA label + Groq AI',
+        aiDerived: true,
+      };
+    });
+
+    const hasRisk = interactions.some((i) => i.verdict === 'Risky');
+    const overallVerdict =
+      aiResult.overallVerdict === 'Safe' && !hasRisk ? 'Safe' : hasRisk ? 'Risky' : aiResult.overallVerdict || 'Risky';
 
     const record = await InteractionCheck.create({
       user: req.user._id,
       drugs,
+      overallVerdict,
       interactions,
       summary: aiResult.summary || '',
     });

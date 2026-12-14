@@ -222,21 +222,28 @@ async function analyzeInteractionsWithClaude({ drugs, fdaSnippets, userId }) {
 Here are relevant openFDA label drug_interactions excerpts where available:
 ${JSON.stringify(fdaSnippets, null, 2).slice(0, 8000)}
 
+Write all explanations in simple, everyday, human-understandable language (avoid heavy medical jargon, or explain it in plain English).
+For each pair, predict a clear verdict:
+- "Safe": No significant interaction, or generally safe to take together under standard dosing.
+- "Risky": Moderate, Major, or uncertain/potentially harmful interaction that needs caution, monitoring, or avoidance.
+
 Return ONLY valid JSON with this exact structure:
 {
-  "summary": "Brief overall summary of interaction risk",
+  "overallVerdict": "Safe | Risky",
+  "summary": "1-2 simple sentences summarizing whether this combination is generally safe or risky and why.",
   "interactions": [
     {
       "drugA": "Drug 1",
       "drugB": "Drug 2",
-      "severity": "Major | Moderate | Minor | Unknown",
-      "explanation": "Plain-language explanation of the interaction",
-      "mechanism": "Pharmacological mechanism",
-      "management": "General educational monitoring/management note"
+      "verdict": "Safe | Risky",
+      "severity": "None | Minor | Moderate | Major | Unknown",
+      "explanation": "Simple, easy-to-understand explanation of what happens when these two drugs are taken together.",
+      "mechanism": "Plain-English explanation of why they interact (or 'No meaningful interaction in the body' if safe).",
+      "management": "Simple, practical educational guidance (e.g., 'Generally safe together; follow normal dosing' or 'Avoid combining without doctor supervision')."
     }
   ]
 }
-Include every unique pair among the input drugs.`;
+Include every unique pair among the input drugs. Set overallVerdict to "Risky" if any pair is "Risky", otherwise "Safe".`;
 
   const { text, tokensUsed } = await callGroq({
     isVision: false,
