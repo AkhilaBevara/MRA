@@ -8,11 +8,8 @@ const { notFound, errorHandler } = require('./middleware/error');
 const authRoutes = require('./routes/authRoutes');
 const drugRoutes = require('./routes/drugRoutes');
 const interactionRoutes = require('./routes/interactionRoutes');
-const researchRoutes = require('./routes/researchRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const prescriptionRoutes = require('./routes/prescriptionRoutes');
-const alertRoutes = require('./routes/alertRoutes');
-const analyticsRoutes = require('./routes/analyticsRoutes');
 
 const app = express();
 
@@ -34,11 +31,8 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/drugs', drugRoutes);
 app.use('/api/interactions', interactionRoutes);
-app.use('/api/research', researchRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/prescriptions', prescriptionRoutes);
-app.use('/api/alerts', alertRoutes);
-app.use('/api/analytics', analyticsRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
